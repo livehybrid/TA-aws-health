@@ -1,0 +1,23 @@
+# boto3 / botocore are provided by Splunk's own bundled libraries (do not
+# vendor them). input_module_aws_health.py, healthapi.py and common.py import
+# boto3/botocore at module top; Splunk 10's bundled runtime supplies them, which
+# keeps this package lean (botocore alone is ~50 MB).
+#
+# Every supported Splunk (10.4+) runs the add-on on Python 3.13 (python.required),
+# and CI builds on 3.13, so pip vendors 3.13 libraries. The old 3.9 caps
+# (requests <2.33, splunk-sdk <3) are gone.
+#   - splunktaucclib >= 8.2.0 : floor required by the current ucc-gen (>= 6.5.2);
+#     the generated REST handlers use it. The input itself is a splunklib
+#     modularinput Script (UCC inputHelperModule) and uses solnlib only.
+#   - solnlib >= 5.5.0 : conf_manager.get_proxy_dict and get_log_level, which
+#     the input reads Configuration > Proxy and Logging with.
+#   - requests: splunktaucclib/solnlib pull it in transitively.
+# boto3==1.26.61
+splunktaucclib>=8.2.0
+solnlib>=5.5.0
+splunk-sdk>=2.0.2
+requests>=2.32.0
+certifi>=2026.10.19  # drops emSign ECC Root CA - G3 (eMudhra intermediate CA key compromise, Oct 2026); lib/ keeps whatever bundle it was built with
+# SOCKS proxies (Proxy tab types socks4/socks5): urllib3.contrib.socks needs PySocks.
+# splunktaucclib pulls it in today; pinned here so the Proxy tab never depends on that.
+PySocks==1.7.1

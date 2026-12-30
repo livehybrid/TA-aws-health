@@ -1,0 +1,76 @@
+services:
+  splunk:
+    image: splunk/splunk:${SPLUNK_IMAGE_TAG:-10.0}
+    container_name: ta_aws_health_splunk
+    hostname: splunk
+    environment:
+      SPLUNK_START_ARGS: --accept-license
+      SPLUNK_GENERAL_TERMS: --accept-sgt-current-at-splunk-com
+      SPLUNK_PASSWORD: ${SPLUNK_PASSWORD:-Changeme1!}
+      SPLUNK_HEC_TOKEN: ""
+      # Not UTC, and not a whole hour off it: a collection window or checkpoint
+      # computed from local wall time instead of UTC shows up in the tests.
+      TZ: Asia/Kolkata
+    ports:
+      # Fixed ports so the suite can hit https://127.0.0.1:8089 directly.
+      # On a CI runner nothing else contends for these.
+      - "8000:8000"
+      - "8089:8089"
+    volumes:
+      # The built add-on is bind-mounted live from ../stage so a rebuild on the
+      # host updates the running container. The stage/ copy is a throwaway test
+      # build (widened perms), never the packaged artefact.
+      - ../stage/TA-aws-health:/opt/splunk/etc/apps/TA-aws-health
+    healthcheck:
+      test: ["CMD", "curl", "-fsk", "https://localhost:8089/services/server/info", "-u", "admin:${SPLUNK_PASSWORD:-Changeme1!}"]
+      interval: 10s
+      timeout: 5s
+      retries: 40
+      start_period: 30s
+    depends_on:
+      mockaws:
+        condition: service_healthy
+      proxy:
+        condition: service_healthy
+      socks:
+        condition: service_healthy
+
+  # Mock AWS Health / Support API for the end-to-end data test. Splunk reaches
+  # it as http://mockaws:8080 through the add-on's endpoint override; the
+  # suite on the host reads its dataset and request log on :8080.
+  mockaws:
+    image: python:3.12-alpine
+    container_name: ta_aws_health_mockaws
+    command: ["python", "-u", "/mock/mock_aws.py"]
+    volumes:
+      - ./mock:/mock:ro
+    ports:
+      - "8080:8080"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/_mock/health')"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  proxy:
+    # Forward proxy for tests/test_proxy.py: the Proxy tab is pointed at it and
+    # its access log (stdout, PROXYLOG lines) shows which requests went
+    # through it. 3128 is open, 3129 needs basic auth. Not published: only the
+    # Splunk container talks to it.
+    build: ./proxy
+    container_name: ta_aws_health_proxy
+    hostname: proxy
+
+  socks:
+    # Dante SOCKS server for tests/test_socks.py (docker/socks): 1080 SOCKS5,
+    # 1081 SOCKS5 with user name and password, 1082 SOCKS4. Its log (stdout,
+    # SOCKSLOG lines) shows each connection it relayed. mockaws-socks-only is a
+    # name for the mock that only this container can resolve. Not published.
+    build: ./socks
+    container_name: ta_aws_health_socks
+    hostname: socks
+    environment:
+      SOCKS_ONLY_HOSTS: "mockaws-socks-only=mockaws"
+    depends_on:
+      mockaws:
+        condition: service_healthy

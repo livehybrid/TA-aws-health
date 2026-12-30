@@ -1,0 +1,109 @@
+<form version="1.1" theme="dark">
+  <label>AWS Health - Public</label>
+  <fieldset submitButton="false">
+    <input type="time" token="time">
+      <label></label>
+      <default>
+        <earliest>-24h@h</earliest>
+        <latest>now</latest>
+      </default>
+    </input>
+    <input type="multiselect" token="eventCategory" searchWhenChanged="true">
+      <label>Event Category</label>
+      <choice value="*">All</choice>
+      <default>*</default>
+      <valuePrefix>event.eventTypeCategory="</valuePrefix>
+      <valueSuffix>"</valueSuffix>
+      <delimiter> OR </delimiter>
+      <fieldForLabel>eventTypeCategory</fieldForLabel>
+      <fieldForValue>eventTypeCategory</fieldForValue>
+      <search>
+        <query>`aws_health` event.eventScopeCode="PUBLIC" | stats count by event.eventTypeCategory | rename event.eventTypeCategory AS eventTypeCategory</query>
+        <earliest>0</earliest>
+        <latest></latest>
+      </search>
+      <prefix>(</prefix>
+      <suffix>)</suffix>
+    </input>
+    <input type="multiselect" token="region" searchWhenChanged="true">
+      <label>Region</label>
+      <choice value="*">All</choice>
+      <default>eu-west-1,eu-west-2</default>
+      <fieldForLabel>region</fieldForLabel>
+      <fieldForValue>region</fieldForValue>
+      <search>
+        <query>`aws_health` event.eventScopeCode="PUBLIC" | stats count by event.region | rename event.region AS region</query>
+        <earliest>0</earliest>
+        <latest></latest>
+      </search>
+      <valuePrefix>event.region="</valuePrefix>
+      <valueSuffix>"</valueSuffix>
+      <delimiter> OR </delimiter>
+      <prefix>(</prefix>
+      <suffix>)</suffix>
+      <initialValue>eu-west-1,eu-west-2</initialValue>
+    </input>
+    <input type="multiselect" token="services">
+      <label>Service(s)</label>
+      <choice value="*">All</choice>
+      <default>*</default>
+      <prefix>(</prefix>
+      <suffix>)</suffix>
+      <initialValue>*</initialValue>
+      <valuePrefix>event.service="</valuePrefix>
+      <valueSuffix>"</valueSuffix>
+      <delimiter> OR </delimiter>
+      <fieldForLabel>service</fieldForLabel>
+      <fieldForValue>service</fieldForValue>
+      <search>
+        <query>`aws_health` event.eventScopeCode="PUBLIC" | dedup event.service |table event.service | mvexpand event.service | dedup event.service | rename event.service AS service</query>
+        <earliest>0</earliest>
+        <latest></latest>
+      </search>
+    </input>
+    <input type="multiselect" token="statusCode">
+      <label>Status Code</label>
+      <choice value="*">All</choice>
+      <choice value="open">Open</choice>
+      <choice value="closed">Closed</choice>
+      <choice value="upcoming">Upcoming</choice>
+      <default>open</default>
+      <prefix>(</prefix>
+      <suffix>)</suffix>
+      <initialValue>open</initialValue>
+      <valuePrefix>event.statusCode="</valuePrefix>
+      <valueSuffix>"</valueSuffix>
+      <delimiter> OR </delimiter>
+      <search>
+        <query/>
+        <earliest>-24h@h</earliest>
+        <latest>now</latest>
+      </search>
+    </input>
+  </fieldset>
+  <row>
+    <panel>
+      <title>Recent Public Issues</title>
+      <table>
+        <search>
+          <query>`aws_health` NOT errorName $services$ $region$ $statusCode$ $eventCategory$  event.eventScopeCode="PUBLIC"
+| table event.lastUpdatedTime event.startTime event.statusCode event.service event.region eventDescription.*</query>
+          <earliest>$time.earliest$</earliest>
+          <latest>$time.latest$</latest>
+          <sampleRatio>1</sampleRatio>
+        </search>
+        <option name="count">20</option>
+        <option name="dataOverlayMode">none</option>
+        <option name="drilldown">none</option>
+        <option name="percentagesRow">false</option>
+        <option name="refresh.display">progressbar</option>
+        <option name="rowNumbers">false</option>
+        <option name="totalsRow">false</option>
+        <option name="wrap">true</option>
+        <format type="color" field="event.statusCode">
+          <colorPalette type="map">{"closed":#53A051,"upcoming":#5A4575,"open":#DC4E41}</colorPalette>
+        </format>
+      </table>
+    </panel>
+  </row>
+</form>

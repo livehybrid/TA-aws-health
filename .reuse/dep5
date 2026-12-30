@@ -1,0 +1,62 @@
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: AWS Health Addon for Splunk
+Upstream-Contact: Will Searle. <will@livehybrid.com>
+Source: https://github.com/livehybrid/TA-aws-health
+
+
+Files: deps/*
+Copyright: $YEAR $NAME <$CONTACT>
+License: Apache-2.0
+
+
+Files: package/lookups/*
+Copyright: $YEAR $NAME <$CONTACT>
+License: Apache-2.0
+
+Files: package/static/*
+Copyright: $YEAR $NAME <$CONTACT>
+License: Apache-2.0
+
+Files: package/samples/*
+Copyright: $YEAR $NAME <$CONTACT>
+License: Apache-2.0
+
+Files: package/metadata/*
+Copyright: $YEAR $NAME <$CONTACT>
+License: Apache-2.0
+
+Files: package/app.manifest
+Copyright: $YEAR $NAME <$CONTACT>
+License: Apache-2.0
+
+Files: globalConfig.json
+Copyright: $YEAR $NAME <$CONTACT>
+License: Apache-2.0
+
+Files: package/README.*
+Copyright: $YEAR $NAME <$CONTACT>
+License: Apache-2.0
+
+Files: .*
+Copyright: $YEAR $NAME <$CONTACT>
+License: Apache-2.0
+
+Files: Dockerfile*
+Copyright: $YEAR $NAME <$CONTACT>
+License: Apache-2.0
+
+Files: CHANGELOG.md
+Copyright: $YEAR $NAME <$CONTACT>
+License: Apache-2.0
+
+Files: README.*
+Copyright: $YEAR $NAME <$CONTACT>
+License: Apache-2.0
+
+Files: package/default/data/ui/nav/*
+Copyright: $YEAR $NAME <$CONTACT>
+License: Apache-2.0
+
+Files: package/default/data/ui/views/*
+Copyright: $YEAR $NAME <$CONTACT>
+License: Apache-2.0

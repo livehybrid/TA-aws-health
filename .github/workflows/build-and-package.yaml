@@ -1,0 +1,257 @@
+name: Splunk App CI/CD
+on:
+  push:
+    branches:
+      - "**"
+    tags:
+      - "v*.*.*"
+  pull_request: {}
+  workflow_dispatch: {}
+  schedule:
+    # Weekly re-run of main, so it never goes stale unseen against new
+    # Splunk, AppInspect and dependency releases. Tag-only jobs skip it.
+    - cron: "47 5 * * 2"
+permissions:
+  # contents:read is required for the checkout inside the package/integration
+  # jobs to authenticate against this PRIVATE repo (an explicit permissions block
+  # sets every unlisted scope to none; the public sibling gets away without it).
+  contents: read
+  pull-requests: write
+  actions: write
+  checks: write
+# Cancel a superseded run on the same branch or pull request, so CI never
+# spends time on code that has already been replaced. The default branch is
+# never cancelled: every push there gets its own complete run, because a
+# cancelled run on a branch that deploys or releases can let commits go out
+# unchecked (haloclock-app, 13 Oct 2026).
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != format('refs/heads/{0}', github.event.repository.default_branch) }}
+
+jobs:
+  # The Splunk versions CI tests come from one file in
+  # livehybrid/deploy-splunk-app-action (splunk-versions.json).
+  splunk-versions:
+    runs-on: ${{ vars.CI_RUNS_ON || 'ta-aws-health' }}
+    timeout-minutes: 5
+    outputs:
+      matrix: ${{ steps.v.outputs.matrix }}
+      full: ${{ steps.f.outputs.full }}
+    steps:
+      - id: v
+        uses: livehybrid/deploy-splunk-app-action/splunk-versions@v1
+      - id: f
+        # Full matrix on pull requests, the default branch, tags, schedule and dispatch;
+        # a push to any other branch runs unit/lint and package only (hosted minutes are capped).
+        env:
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          MAIN: refs/heads/${{ github.event.repository.default_branch }}
+        run: |
+          if [ "$EVENT" != "push" ] || [ "$REF" = "$MAIN" ] || [[ "$REF" == refs/tags/* ]]; then full=true; else full=false; fi
+          echo "full=$full" >> "$GITHUB_OUTPUT"
+          [ "$full" = true ] || echo "::notice::Branch push: unit and package only. Open a pull request for the full matrix."
+
+  package:
+    # Self-hosted on n1001 since 28 Nov 2026 (private repo: hosted minutes are billed, ~1,140 in Nov).
+    # Kill switch: repo variable CI_RUNS_ON=ubuntu-24.04 puts it back on GitHub-hosted runners.
+    runs-on: ${{ vars.CI_RUNS_ON || 'ta-aws-health' }}
+    timeout-minutes: 15
+    steps:
+      - name: Package app
+        uses: livehybrid/deploy-splunk-app-action@v1
+        with:
+          check-vendored-python: require
+
+  appinspect:
+    name: quality-appinspect
+    needs: [package, splunk-versions]
+    if: needs.splunk-versions.outputs.full == 'true'
+    uses: livehybrid/deploy-splunk-app-action/.github/workflows/appinspect-cli.yml@v1
+    with:
+      tags: "cloud,future,private_victoria"
+      # Self-hosted like the jobs above (same CI_RUNS_ON kill switch).
+      runs-on: ${{ vars.CI_RUNS_ON || 'ta-aws-health' }}
+    secrets:
+      token: "${{ secrets.GITHUB_TOKEN }}"
+
+  quality-appinspect-api:
+    name: quality-appinspect-api
+    needs:
+      - appinspect
+      - splunk-versions
+    if: needs.splunk-versions.outputs.full == 'true'
+    uses: livehybrid/deploy-splunk-app-action/.github/workflows/appinspect-api.yml@v1
+    with:
+      runs-on: ${{ vars.CI_RUNS_ON || 'ta-aws-health' }}
+    secrets:
+      splunkbase_username: ${{ secrets.SPLUNKBASE_USERNAME }}
+      splunkbase_password: ${{ secrets.SPLUNKBASE_PASSWORD }}
+
+  integration-test:
+    name: integration-test (splunk-docker)
+    needs: [package, splunk-versions]
+    if: github.actor != 'dependabot[bot]' && needs.splunk-versions.outputs.full == 'true'
+    # Self-hosted on n1001 since 28 Nov 2026 (private repo: hosted minutes are billed, ~1,140 in Nov).
+    # Kill switch: repo variable CI_RUNS_ON=ubuntu-24.04 puts it back on GitHub-hosted runners.
+    runs-on: ${{ vars.CI_RUNS_ON || 'ta-aws-health' }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        # The supported floor and the newest Splunk (shared splunk-versions.json).
+        splunk: ${{ fromJSON(needs.splunk-versions.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Free runner disk
+        uses: livehybrid/deploy-splunk-app-action/splunk-docker/free-disk@v1
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+
+      - name: Install UCC framework + pytest
+        # boto3 for tests/test_auth_combinations.py, which drives healthapi
+        # directly against the mock on this host; boto3 and PySocks for
+        # tests/test_botocore_socks.py (newest botocore, to catch internals moving).
+        run: pip install --upgrade pytest boto3 PySocks
+
+      - name: Download package
+        uses: actions/download-artifact@v8
+        with:
+          name: dist
+          path: dist
+
+      - name: Unpack the shipped tarball into stage/
+        # The tests install the artefact the release ships (dist/*.tar.gz from the
+        # package job), not a second ucc-gen build made here.
+        id: unpack
+        shell: bash
+        run: |
+          set -euo pipefail
+          tarballs=(dist/TA-aws-health-*.tar.gz)
+          [ "${#tarballs[@]}" = 1 ] || { echo "::error::expected one dist tarball, found ${#tarballs[@]}"; exit 1; }
+          rm -r -f stage && mkdir -p stage/TA-aws-health
+          tar -xzf "${tarballs[0]}" -C stage/TA-aws-health --strip-components=1
+          # The version the package declares, read from the tarball itself.
+          v=$(tar -xzOf "${tarballs[0]}" TA-aws-health/default/app.conf | sed -n 's/^version *= *//p' | head -n 1)
+          [ -n "$v" ] || { echo "::error::no version in the tarball's app.conf"; exit 1; }
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          echo "::notice::Testing ${tarballs[0]} (app.conf version $v)"
+          # A second, untouched copy: the upgrade test installs it over the release,
+          # and test_read_proxy_settings.py imports its bundled libraries. stage/ is
+          # the running app (Splunk writes into it, and a later step adds the mock's
+          # CA to its certifi bundle), so neither can use that.
+          rm -r -f build && mkdir -p build/TA-aws-health
+          tar -xzf "${tarballs[0]}" -C build/TA-aws-health --strip-components=1
+          # A throwaway TLS pair for the mock's https port: real AWS endpoints
+          # are https, so tests/test_proxy.py needs the CONNECT path too.
+          mkdir -p docker/mock/tls
+          # mockaws-socks-only: the name only the SOCKS server resolves (test_socks.py).
+          openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj "/CN=mockaws" \
+            -addext "subjectAltName=DNS:mockaws,DNS:mockaws-socks-only" \
+            -keyout docker/mock/tls/key.pem -out docker/mock/tls/cert.pem
+          chmod 644 docker/mock/tls/*.pem
+
+      - name: Start Splunk (wait for health)
+        uses: livehybrid/deploy-splunk-app-action/splunk-docker/start@v1
+        with:
+          version: ${{ matrix.splunk }}
+          app-dir: stage/TA-aws-health
+          app-dir-mode: "777"
+
+      # botocore verifies TLS against certifi's bundle (the app's own lib/ or
+      # Splunk's Python), so the mock's certificate goes into every bundle in
+      # the test container, as a corporate CA would be installed.
+      - name: Trust the mock's TLS certificate in the Splunk container
+        working-directory: docker
+        run: |
+          docker cp mock/tls/cert.pem ta_aws_health_splunk:/tmp/mockaws.pem
+          docker exec -u root ta_aws_health_splunk sh -c '
+            n=0
+            for f in $(find /opt/splunk/lib /opt/splunk/etc/apps/TA-aws-health -name cacert.pem); do
+              cat /tmp/mockaws.pem >> "$f"; echo "trusts mockaws: $f"; n=$((n+1))
+            done
+            [ "$n" -gt 0 ]'
+
+      - name: Run integration suite
+        env:
+          SPLUNK_MGMT_URL: https://127.0.0.1:8089
+          SPLUNK_USER: admin
+          SPLUNK_PASSWORD: Changeme1!
+          SPLUNK_CONTAINER: ta_aws_health_splunk
+          MOCK_AWS_URL: http://127.0.0.1:8080
+          MOCK_AWS_URL_FROM_SPLUNK: http://mockaws:8080
+          # The version the shipped tarball declares; test_installed_version.py
+          # checks the running app reports the same string.
+          EXPECT_APP_VERSION: ${{ steps.unpack.outputs.version }}
+          NEW_BUILD: build/TA-aws-health
+        run: pytest tests/ -v -ra
+
+      # Browser checks of the UCC Configuration and Inputs pages, on the same
+      # Splunk (after pytest, so neither suite sees the other's inputs).
+      - name: Browser tests (Playwright)
+        if: ${{ !cancelled() }}
+        uses: livehybrid/deploy-splunk-app-action/playwright@v1
+        env:
+          SPLUNK_WEB_URL: http://localhost:8000
+          SPLUNK_MGMT_URL: https://localhost:8089
+          SPLUNK_USER: admin
+          SPLUNK_PASSWORD: Changeme1!
+        with:
+          ucc-helpers: ucc/ucc-helpers.js
+          artifact-name: e2e-results-${{ matrix.splunk }}
+
+      - name: Inputs ran on the expected Python
+        uses: livehybrid/deploy-splunk-app-action/splunk-docker/expected-python@v1
+        with:
+          container: ta_aws_health_splunk
+          app: TA-aws-health
+
+      # Last, because it swaps the add-on under Splunk and restarts it: the
+      # latest release is installed and configured, then this build over it.
+      - name: Upgrade from the latest release
+        # Also after a red suite (like the browser tests), so one run says
+        # whether an upgrade works.
+        if: ${{ !cancelled() }}
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          SPLUNK_MGMT_URL: https://127.0.0.1:8089
+          SPLUNK_USER: admin
+          SPLUNK_PASSWORD: Changeme1!
+          SPLUNK_CONTAINER: ta_aws_health_splunk
+          MOCK_AWS_URL: http://127.0.0.1:8080
+          NEW_BUILD: build/TA-aws-health
+        run: pytest tests/upgrade/upgrade_from_release.py -v -ra
+
+      - name: Diagnostics on failure
+        if: failure()
+        working-directory: docker
+        run: |
+          docker exec ta_aws_health_splunk /opt/splunk/bin/splunk search \
+            'search index=_internal (source=*ta-aws-health* OR component=ExecProcessor) (health OR aws_health OR import_declare_test) earliest=-15m | head 25 | table _time component _raw' \
+            -auth admin:Changeme1! 2>&1 | head -40 || true
+          echo "--- mock AWS request log"
+          curl -s http://127.0.0.1:8080/_mock/requests | head -c 6000 || true
+          echo; docker compose logs --tail 60 mockaws || true
+          echo "--- proxy log"; docker logs ta_aws_health_proxy 2>&1 | tail -40 || true
+          echo "--- SOCKS log"; docker logs ta_aws_health_socks 2>&1 | tail -60 || true
+
+      - name: Splunk logs on failure
+        if: failure()
+        uses: livehybrid/deploy-splunk-app-action/splunk-docker/logs@v1
+        with:
+          services: splunk
+          container: ta_aws_health_splunk
+          tail: "200"
+
+      - name: Tear down
+        if: always()
+        uses: livehybrid/deploy-splunk-app-action/splunk-docker/teardown@v1
+
+  publish-gh:
+    permissions:
+      contents: write
+    needs:
+      - appinspect
+      - integration-test
+    uses: livehybrid/deploy-splunk-app-action/.github/workflows/publish.yml@v1

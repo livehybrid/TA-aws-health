@@ -1,0 +1,25 @@
+version: 2
+updates:
+  - package-ecosystem: "pip"
+    target-branch: "master"
+    directories:
+      - "/"
+      - "/package/lib/"
+    schedule:
+      interval: "weekly"
+    groups:
+      splunk:
+        applies-to: version-updates
+        patterns:
+          - "splunk*"
+    open-pull-requests-limit: 10
+  - package-ecosystem: "npm"
+    target-branch: "master"
+    directory: "/e2e"
+    schedule:
+      interval: "weekly"
+  - package-ecosystem: "github-actions"
+    target-branch: "master"
+    directory: "/"
+    schedule:
+      interval: "weekly"

@@ -1,6 +1,6 @@
 # Integration test deps. The suite talks to Splunk over stdlib urllib, so pytest
 # is all that's needed on top of the standard library.
-pytest>=8,<9
+pytest>=9.2.0,<10
 # tests/test_auth_combinations.py drives healthapi with real boto3 against the mock.
 boto3
 # tests/test_botocore_socks.py: urllib3's SOCKS support needs PySocks.

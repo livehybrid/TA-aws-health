@@ -1,6 +1,6 @@
 Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
 Upstream-Name: AWS Health Addon for Splunk
-Upstream-Contact: Will Searle. <will@livehybrid.com>
+Upstream-Contact: William Searle
 Source: https://github.com/livehybrid/TA-aws-health
 
 

@@ -1,0 +1,8 @@
+<nav search_view="search" color="#232f3f">
+  <view name="aws_health" default="true" />
+  <view name="aws_health__public" />
+  <view name="aws_health_errors" />
+<view name="inputs" />
+<view name="configuration"/>
+<view name="search" label="Search"/>
+</nav>

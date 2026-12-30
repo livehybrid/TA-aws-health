@@ -1,0 +1,23 @@
+.idea
+__pycache__
+*.pyc
+*.pyo
+
+# Splunk app local files (never commit credentials)
+local/
+local.meta
+
+# Build / test artefacts
+output/
+stage/
+*.spl
+# Throwaway TLS pair CI writes for the mock's https port
+docker/mock/tls/
+.pytest_cache/
+
+# Playwright
+e2e/node_modules/
+e2e/e2e-results/
+
+# Shared UCC page helpers, installed in CI by livehybrid/deploy-splunk-app-action/playwright
+e2e/ucc/ucc-helpers.js

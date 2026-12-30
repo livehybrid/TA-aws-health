@@ -1,0 +1,190 @@
+<form version="1.1" theme="light" script="html_render.js">
+  <label>AWS Health - Account Specific</label>
+  <fieldset submitButton="false">
+    <input type="time" token="time">
+      <label></label>
+      <default>
+        <earliest>-24h@h</earliest>
+        <latest>now</latest>
+      </default>
+    </input>
+    <input type="multiselect" token="eventCategory" searchWhenChanged="true">
+      <label>Event Category</label>
+      <choice value="*">All</choice>
+      <default>*</default>
+      <valuePrefix>event.eventTypeCategory="</valuePrefix>
+      <valueSuffix>"</valueSuffix>
+      <delimiter> OR </delimiter>
+      <fieldForLabel>eventTypeCategory</fieldForLabel>
+      <fieldForValue>eventTypeCategory</fieldForValue>
+      <search>
+        <query>`aws_health` $statusCode$ $region$ $services$ $awsAccounts$ | stats count by event.eventTypeCategory | rename event.eventTypeCategory AS eventTypeCategory</query>
+        <earliest>$time.earliest$</earliest>
+        <latest>$time.latest$</latest>
+      </search>
+    </input>
+    <input type="multiselect" token="eventTypeCode">
+      <label>Event Type Code</label>
+      <choice value="*">All</choice>
+      <default>*</default>
+      <prefix>(</prefix>
+      <suffix>)</suffix>
+      <initialValue>*</initialValue>
+      <valuePrefix>event.eventTypeCode="</valuePrefix>
+      <valueSuffix>"</valueSuffix>
+      <delimiter> OR </delimiter>
+      <fieldForLabel>eventTypeCode</fieldForLabel>
+      <fieldForValue>eventTypeCode</fieldForValue>
+      <search>
+        <query>`aws_health` $statusCode$ $region$ $eventCategory$ $services$ $awsAccounts$ event.eventTypeCode=* | stats count by event.eventTypeCode | rename event.eventTypeCode AS eventTypeCode</query>
+        <earliest>$time.earliest$</earliest>
+        <latest>$time.latest$</latest>
+      </search>
+    </input>
+    <input type="multiselect" token="region" searchWhenChanged="true">
+      <label>Region</label>
+      <choice value="*">All</choice>
+      <default>eu-west-1,eu-west-2</default>
+      <fieldForLabel>region</fieldForLabel>
+      <fieldForValue>region</fieldForValue>
+      <search>
+        <query>`aws_health` $statusCode$ $eventCategory$ $services$ $awsAccounts$ | stats count by event.region | rename event.region AS region</query>
+        <earliest>$time.earliest$</earliest>
+        <latest>$time.latest$</latest>
+      </search>
+      <valuePrefix>event.region="</valuePrefix>
+      <valueSuffix>"</valueSuffix>
+      <delimiter> OR </delimiter>
+      <prefix>(</prefix>
+      <suffix>)</suffix>
+    </input>
+    <input type="multiselect" token="awsAccounts">
+      <label>AWS Account(s)</label>
+      <choice value="*">All</choice>
+      <default>*</default>
+      <prefix>(</prefix>
+      <suffix>)</suffix>
+      <initialValue>*</initialValue>
+      <valuePrefix>awsAccountId="</valuePrefix>
+      <valueSuffix>"</valueSuffix>
+      <delimiter> OR </delimiter>
+      <fieldForLabel>Name</fieldForLabel>
+      <fieldForValue>awsAccountId</fieldForValue>
+      <search>
+        <query>`aws_health` $statusCode$ $region$ $eventCategory$ $services$ alias=* | dedup awsAccountId | stats values(awsAccountId) AS awsAccountId BY alias, Name</query>
+        <earliest>$time.earliest$</earliest>
+        <latest>$time.latest$</latest>
+      </search>
+    </input>
+    <input type="multiselect" token="services">
+      <label>Service(s)</label>
+      <choice value="*">All</choice>
+      <default>*</default>
+      <prefix>(</prefix>
+      <suffix>)</suffix>
+      <initialValue>*</initialValue>
+      <valuePrefix>event.service="</valuePrefix>
+      <valueSuffix>"</valueSuffix>
+      <delimiter> OR </delimiter>
+      <fieldForLabel>service</fieldForLabel>
+      <fieldForValue>service</fieldForValue>
+      <search>
+        <query>`aws_health` $statusCode$ $region$ $eventCategory$ $awsAccounts$ | dedup event.service |table event.service | mvexpand event.service | dedup event.service | rename event.service AS service</query>
+        <earliest>$time.earliest$</earliest>
+        <latest>$time.latest$</latest>
+      </search>
+    </input>
+    <input type="multiselect" token="statusCode">
+      <label>Status Code</label>
+      <choice value="*">All</choice>
+      <choice value="open">Open</choice>
+      <choice value="closed">Closed</choice>
+      <choice value="upcoming">Upcoming</choice>
+      <choice value="IMPAIRED">Impaired (Entities)</choice>
+      <choice value="UNIMPAIRED">Unimpaired (Entities)</choice>
+      <choice value="UNKNOWN">Unknown</choice>
+      <default>open</default>
+      <prefix>(</prefix>
+      <suffix>)</suffix>
+      <initialValue>open</initialValue>
+      <valuePrefix>event.statusCode="</valuePrefix>
+      <valueSuffix>"</valueSuffix>
+      <delimiter> OR </delimiter>
+      <search>
+        <query>|makeresults</query>
+        <earliest>-15m</earliest>
+        <latest>now</latest>
+      </search>
+      <fieldForLabel>test</fieldForLabel>
+      <fieldForValue>test</fieldForValue>
+    </input>
+    <input type="multiselect" token="envType" searchWhenChanged="true">
+      <label>envType</label>
+      <choice value="*">All</choice>
+      <default>*</default>
+      <prefix>(</prefix>
+      <suffix>)</suffix>
+      <initialValue>*</initialValue>
+      <valuePrefix>envType="</valuePrefix>
+      <valueSuffix>"</valueSuffix>
+      <delimiter> OR </delimiter>
+      <fieldForLabel>envType</fieldForLabel>
+      <fieldForValue>envType</fieldForValue>
+      <search>
+        <query>`aws_health` $statusCode$ $region$ $services$ $awsAccounts$ $eventCategory$ | dedup envType</query>
+      <earliest>$time.earliest$</earliest>
+        <latest>$time.latest$</latest>
+      </search>
+    </input>
+  </fieldset>
+  <row>
+    <panel depends="$arn$">
+      <title>Details of $arn$</title>
+      <table id="advisor_details">
+        <search>
+          <query>`aws_health` event.arn="$arn$"
+| table eventDescription.latestDescription entities{}
+|rename entities{} AS entities
+| rename eventDescription.latestDescription AS "Latest Description"
+| untable x Title Info | fields - x</query>
+          <earliest>$time.earliest$</earliest>
+          <latest>$time.latest$</latest>
+        </search>
+        <option name="count">10</option>
+        <option name="drilldown">none</option>
+        <option name="refresh.display">progressbar</option>
+      </table>
+    </panel>
+  </row>
+  <row>
+    <panel>
+      <title>Issues by Service and AWS Account</title>
+      <table>
+        <search>
+          <query>`aws_health` NOT errorName $envType$ $statusCode$ $eventTypeCode$ $region$ $eventCategory$ $services$ $awsAccounts$ event.service=* | rename event.arn AS arn
+| stats values(event.eventTypeCategory) AS Category values(event.eventTypeCode) AS eventTypeCode values(event.statusCode) AS statusCode values(awsAccountId) AS awsAccountId values(Name) AS awsAccountName, values(event.startTime) AS startTime, values(event.endTime) AS endTime , values(event.lastUpdatedTime) AS lastUpdatedTime  by event.service arn</query>
+          <earliest>$time.earliest$</earliest>
+          <latest>$time.latest$</latest>
+          <sampleRatio>1</sampleRatio>
+        </search>
+        <option name="count">20</option>
+        <option name="dataOverlayMode">none</option>
+        <option name="drilldown">row</option>
+        <option name="percentagesRow">false</option>
+        <option name="refresh.display">progressbar</option>
+        <option name="rowNumbers">false</option>
+        <option name="totalsRow">false</option>
+        <option name="wrap">true</option>
+        <format type="color" field="statusCode">
+          <colorPalette type="map">{"closed":#53A051,"upcoming":#5A4575,"open":#DC4E41}</colorPalette>
+        </format>
+        <format type="color" field="Category">
+          <colorPalette type="map">{"scheduledChange":#F8BE34,"issue":#DC4E41,"accountNotification":#006D9C}</colorPalette>
+        </format>
+        <drilldown>
+          <set token="arn">$row.arn$</set>
+        </drilldown>
+      </table>
+    </panel>
+  </row>
+</form>

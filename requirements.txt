@@ -1,0 +1,9 @@
+#
+# Project-level requirements for building, testing and packaging.
+# Runtime libraries are in package/lib/requirements.txt (built and run on Python 3.13).
+#
+splunk-add-on-ucc-framework>=6.0.0
+splunk-appinspect>=3.6.0
+splunktaucclib>=8.2.0
+solnlib>=5.5.0
+splunk-sdk>=2.0.2

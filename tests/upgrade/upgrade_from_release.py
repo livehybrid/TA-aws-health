@@ -39,6 +39,7 @@ import tarfile
 import tempfile
 import time
 import urllib.parse
+import urllib.error
 import urllib.request
 
 import pytest
@@ -85,8 +86,13 @@ def _release_tarball(workdir):
     if token:
         headers["Authorization"] = "Bearer " + token
     req = urllib.request.Request(f"https://api.github.com/repos/{repo}/releases/latest", headers=headers)
-    with urllib.request.urlopen(req, timeout=60) as r:
-        release = json.loads(r.read())
+    try:
+        with urllib.request.urlopen(req, timeout=60) as r:
+            release = json.loads(r.read())
+    except urllib.error.HTTPError as exc:
+        if exc.code == 404:  # the repository has no release yet: nothing to upgrade from
+            pytest.skip(f"{repo} has no release yet; nothing to upgrade from")
+        raise
     assets = [a for a in release["assets"] if a["name"].startswith(APP + "-") and a["name"].endswith(".tar.gz")]
     assert assets, f"release {release.get('tag_name')} has no {APP} tarball"
     path = os.path.join(workdir, assets[0]["name"])

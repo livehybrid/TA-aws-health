@@ -12,9 +12,6 @@ on:
     # Splunk, AppInspect and dependency releases. Tag-only jobs skip it.
     - cron: "47 5 * * 2"
 permissions:
-  # contents:read is required for the checkout inside the package/integration
-  # jobs to authenticate against this PRIVATE repo (an explicit permissions block
-  # sets every unlisted scope to none; the public sibling gets away without it).
   contents: read
   pull-requests: write
   actions: write
@@ -32,17 +29,18 @@ jobs:
   # The Splunk versions CI tests come from one file in
   # livehybrid/deploy-splunk-app-action (splunk-versions.json).
   splunk-versions:
-    runs-on: ${{ vars.CI_RUNS_ON || 'ta-aws-health' }}
+    runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
       matrix: ${{ steps.v.outputs.matrix }}
+      runners: ${{ steps.v.outputs.runners }}
       full: ${{ steps.f.outputs.full }}
     steps:
       - id: v
         uses: livehybrid/deploy-splunk-app-action/splunk-versions@v1
       - id: f
         # Full matrix on pull requests, the default branch, tags, schedule and dispatch;
-        # a push to any other branch runs unit/lint and package only (hosted minutes are capped).
+        # a push to any other branch runs unit/lint and package only.
         env:
           EVENT: ${{ github.event_name }}
           REF: ${{ github.ref }}
@@ -53,9 +51,7 @@ jobs:
           [ "$full" = true ] || echo "::notice::Branch push: unit and package only. Open a pull request for the full matrix."
 
   package:
-    # Self-hosted on n1001 since 28 Nov 2026 (private repo: hosted minutes are billed, ~1,140 in Nov).
-    # Kill switch: repo variable CI_RUNS_ON=ubuntu-24.04 puts it back on GitHub-hosted runners.
-    runs-on: ${{ vars.CI_RUNS_ON || 'ta-aws-health' }}
+    runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - name: Package app
@@ -70,8 +66,6 @@ jobs:
     uses: livehybrid/deploy-splunk-app-action/.github/workflows/appinspect-cli.yml@v1
     with:
       tags: "cloud,future,private_victoria"
-      # Self-hosted like the jobs above (same CI_RUNS_ON kill switch).
-      runs-on: ${{ vars.CI_RUNS_ON || 'ta-aws-health' }}
     secrets:
       token: "${{ secrets.GITHUB_TOKEN }}"
 
@@ -82,8 +76,6 @@ jobs:
       - splunk-versions
     if: needs.splunk-versions.outputs.full == 'true'
     uses: livehybrid/deploy-splunk-app-action/.github/workflows/appinspect-api.yml@v1
-    with:
-      runs-on: ${{ vars.CI_RUNS_ON || 'ta-aws-health' }}
     secrets:
       splunkbase_username: ${{ secrets.SPLUNKBASE_USERNAME }}
       splunkbase_password: ${{ secrets.SPLUNKBASE_PASSWORD }}
@@ -92,9 +84,8 @@ jobs:
     name: integration-test (splunk-docker)
     needs: [package, splunk-versions]
     if: github.actor != 'dependabot[bot]' && needs.splunk-versions.outputs.full == 'true'
-    # Self-hosted on n1001 since 28 Nov 2026 (private repo: hosted minutes are billed, ~1,140 in Nov).
-    # Kill switch: repo variable CI_RUNS_ON=ubuntu-24.04 puts it back on GitHub-hosted runners.
-    runs-on: ${{ vars.CI_RUNS_ON || 'ta-aws-health' }}
+    # The GitHub runner each Splunk version's Docker jobs need (shared splunk-versions.json).
+    runs-on: ${{ fromJSON(needs.splunk-versions.outputs.runners)[matrix.splunk] }}
     timeout-minutes: 60
     strategy:
       fail-fast: false

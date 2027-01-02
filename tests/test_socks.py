@@ -217,8 +217,10 @@ def test_socks_log_check_can_see_a_session():
 
 
 def test_splunk_botocore_takes_the_socks_hook(capsys):
-    # Splunk's own botocore (not vendored) under each Python the image ships:
+    # Splunk's own botocore (not vendored) under the Python the add-on runs on:
     # botocore_socks must adapt a client there, and the versions are printed.
+    # Only 3.13: every stanza sets python.required = 3.13, and the vendored
+    # urllib3 2.8 needs 3.10 or later, so it cannot load in Splunk's 3.9.
     app = "/opt/splunk/etc/apps/TA-aws-health"
     script = ("import sys; sys.path[:0] = ['%s/bin', '%s/lib']; import botocore, urllib3, socks, boto3; "
               "from botocore.config import Config; import botocore_socks; "
@@ -228,8 +230,8 @@ def test_splunk_botocore_takes_the_socks_hook(capsys):
               "print(sys.version.split()[0], 'botocore', botocore.__version__, 'urllib3', urllib3.__version__, "
               "'socks from', socks.__file__)") % (app, app)
     own = "import sys; sys.path[:] = [p for p in sys.path if 'etc/apps' not in p]; import socks; print(socks.__file__)"
-    pythons = [p for p in ("python3.9", "python3.13") if docker_exec("test", "-x", f"/opt/splunk/bin/{p}")[0] == 0]
-    assert pythons, "no Splunk Python found"
+    pythons = [p for p in ("python3.13",) if docker_exec("test", "-x", f"/opt/splunk/bin/{p}")[0] == 0]
+    assert pythons, "Splunk has no Python 3.13"
     for py in pythons:
         rc, out, err = docker_exec("/opt/splunk/bin/splunk", "cmd", py, "-c", script, timeout=120)
         assert rc == 0, f"{py}: {err[-1500:]}"
